@@ -1,0 +1,1604 @@
+import React, { useState } from 'react';
+import { FileText, Mic, Clock, Home, Upload, Search, ChevronDown, ChevronUp } from 'lucide-react';
+
+export default function ArbitrationAI() {
+  const [currentPage, setCurrentPage] = useState('home');
+  const [uploadedFiles, setUploadedFiles] = useState([]);
+  const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [transcript, setTranscript] = useState([]);
+  const [glossaryExpanded, setGlossaryExpanded] = useState({});
+  const [showDemoModal, setShowDemoModal] = useState(false);
+  const [selectedDocument, setSelectedDocument] = useState(null);
+  const [definitionIndex, setDefinitionIndex] = useState({});
+  const [selectedDefinitions, setSelectedDefinitions] = useState({});
+  const [showFeedbackToast, setShowFeedbackToast] = useState(false);
+  const [summaryPreferences, setSummaryPreferences] = useState({
+    format: 'bullet',
+    length: 'medium',
+    includePageNumbers: true,
+    includeCitations: true,
+    technicalLevel: 'balanced',
+    customInstructions: ''
+  });
+  const [documentSummaries, setDocumentSummaries] = useState({});
+  const [generatingSummary, setGeneratingSummary] = useState(null);
+  const [showSummaryModal, setShowSummaryModal] = useState(null);
+
+  // Multiple definitions per term (added layman's definitions)
+  const glossaryTerms = [
+    {
+      term: 'CRISPR-Cas9',
+      definitions: [
+        {
+          style: 'Layman',
+          text: 'Think of it like molecular scissors that can cut and paste DNA. Scientists use a guide (like a GPS) to tell the scissors exactly where to cut in your genetic code, allowing them to fix or change specific genes.'
+        },
+        {
+          style: 'Simple',
+          text: 'A gene editing technology that uses a guide RNA to direct the Cas9 enzyme to cut DNA at specific locations, allowing precise genetic modifications.'
+        },
+        {
+          style: 'Technical',
+          text: 'A prokaryotic adaptive immune system repurposed for targeted genome editing, utilizing Cas9 endonuclease directed by a programmable single-guide RNA (sgRNA) to induce site-specific double-strand breaks in DNA.'
+        },
+        {
+          style: 'Legal Context',
+          text: 'A molecular tool referenced in FDA regulatory guidance for gene therapy products, requiring comprehensive off-target analysis and validation per ICH Q5A guidelines for gene editing therapeutics.'
+        }
+      ]
+    },
+    {
+      term: 'Off-target effects',
+      definitions: [
+        {
+          style: 'Layman',
+          text: 'When you use spell-check and it changes the wrong word. The gene editing tool was supposed to change one specific spot in your DNA, but it accidentally changed something else too. These unintended changes could potentially cause problems.'
+        },
+        {
+          style: 'Simple',
+          text: 'Unintended genetic changes that occur at sites other than the intended target location during gene editing procedures.'
+        },
+        {
+          style: 'Technical',
+          text: 'Non-specific genomic modifications resulting from CRISPR-Cas9 activity at loci with sequence homology to the intended target site, typically assessed via whole-genome sequencing with minimum 100x coverage depth.'
+        },
+        {
+          style: 'Regulatory',
+          text: 'Adverse genomic alterations occurring outside the intended editing site, requiring comprehensive characterization per FDA guidance on gene therapy INDs, with particular scrutiny for modifications affecting oncogenes or tumor suppressors.'
+        }
+      ]
+    },
+    {
+      term: 'Whole-genome sequencing',
+      definitions: [
+        {
+          style: 'Layman',
+          text: 'Reading your entire genetic instruction manual from cover to cover. Instead of just checking one page (one gene), scientists read all 3 billion letters of your DNA to find any changes or mistakes anywhere in the book.'
+        },
+        {
+          style: 'Simple',
+          text: 'A laboratory process that determines the complete DNA sequence of an organism\'s genome, used to detect all genetic variations including off-target mutations.'
+        },
+        {
+          style: 'Technical',
+          text: 'Next-generation sequencing methodology providing comprehensive genomic coverage (>30x depth) enabling detection of single nucleotide variants, indels, and structural variations across all chromosomes with <1% variant allele frequency sensitivity.'
+        },
+        {
+          style: 'Validation Standard',
+          text: 'The gold standard analytical method for off-target detection in gene therapy trials, requiring independent laboratory verification, bioinformatics pipeline validation, and comparison against matched untreated control samples.'
+        }
+      ]
+    },
+    {
+      term: 'Guide RNA (gRNA)',
+      definitions: [
+        {
+          style: 'Layman',
+          text: 'The GPS navigation system for gene editing. It\'s a molecule that knows exactly which address (location in your DNA) the molecular scissors need to go to, and it leads them right to that spot.'
+        },
+        {
+          style: 'Simple',
+          text: 'A synthetic RNA molecule that directs the Cas9 enzyme to the correct location in the genome for cutting and editing.'
+        },
+        {
+          style: 'Technical',
+          text: 'A chimeric RNA construct comprising a 20-nucleotide targeting sequence complementary to genomic DNA and an 80-nucleotide scaffold sequence that binds Cas9 protein, often modified with 2\'-O-methyl and phosphorothioate linkages for enhanced stability.'
+        },
+        {
+          style: 'Design Considerations',
+          text: 'The targeting component requiring computational prediction of specificity scores >85, validation of on-target cutting efficiency >70%, and experimental verification of minimal off-target binding at sites with <4 nucleotide mismatches.'
+        }
+      ]
+    }
+  ];
+
+  // Handle definition selection
+  const handleSelectDefinition = (term, defIndex, defStyle) => {
+    setSelectedDefinitions({
+      ...selectedDefinitions,
+      [term]: {
+        index: defIndex,
+        style: defStyle
+      }
+    });
+    
+    // Show feedback toast
+    setShowFeedbackToast(true);
+    setTimeout(() => setShowFeedbackToast(false), 3000);
+    
+    // Here you would send feedback to your model
+    console.log('Feedback sent to model:', {
+      term: term,
+      selectedStyle: defStyle,
+      definitionIndex: defIndex,
+      timestamp: new Date().toISOString()
+    });
+  };
+
+  // Generate document summary based on preferences
+  const handleGenerateSummary = async (file) => {
+    setGeneratingSummary(file.name);
+    
+    // Simulate AI summary generation
+    setTimeout(() => {
+      const docContent = documentContents[file.name];
+      let summary = '';
+      const prefs = summaryPreferences;
+      
+      // For uploaded files without predefined content, generate realistic placeholder summary
+      if (!docContent) {
+        const fileName = file.name.toLowerCase();
+        let contentType = 'document';
+        
+        // Detect document type from filename
+        if (fileName.includes('affidavit') || fileName.includes('testimony')) {
+          contentType = 'affidavit';
+        } else if (fileName.includes('expert') || fileName.includes('report')) {
+          contentType = 'expert_report';
+        } else if (fileName.includes('response') || fileName.includes('brief')) {
+          contentType = 'legal_brief';
+        } else if (fileName.includes('technical') || fileName.includes('spec')) {
+          contentType = 'technical';
+        }
+        
+        // Generate content-based summary based on format preference
+        if (prefs.format === 'bullet') {
+          if (contentType === 'affidavit') {
+            summary = `• Witness provides sworn testimony regarding the events of the case${prefs.includePageNumbers ? ' (p. 1-5)' : ''}\n\n`;
+            summary += `• Details chronological sequence of relevant incidents and observations${prefs.includePageNumbers ? ' (p. 6-12)' : ''}\n\n`;
+            summary += `• Identifies key individuals involved and their roles in the disputed matters${prefs.includePageNumbers ? ' (p. 13-18)' : ''}\n\n`;
+            summary += `• Presents documentary evidence supporting testimony claims${prefs.includePageNumbers ? ' (p. 19-25)' : ''}`;
+            if (prefs.length === 'detailed') {
+              summary += `\n\n• Addresses potential counterarguments and provides clarifications${prefs.includePageNumbers ? ' (p. 26-30)' : ''}`;
+              summary += `\n\n• Cross-references with other case documents and exhibits${prefs.includePageNumbers ? ' (p. 31-35)' : ''}`;
+            }
+          } else if (contentType === 'expert_report') {
+            summary = `• Expert credentials and qualifications in the relevant field${prefs.includePageNumbers ? ' (p. 1-3)' : ''}\n\n`;
+            summary += `• Methodology employed for analysis and findings${prefs.includePageNumbers ? ' (p. 4-10)' : ''}\n\n`;
+            summary += `• Key technical findings and their implications for the case${prefs.includePageNumbers ? ' (p. 11-20)' : ''}\n\n`;
+            summary += `• Comparison with industry standards and best practices${prefs.includePageNumbers ? ' (p. 21-28)' : ''}`;
+            if (prefs.length === 'detailed') {
+              summary += `\n\n• Detailed data analysis with statistical significance${prefs.includePageNumbers ? ' (p. 29-35)' : ''}`;
+              summary += `\n\n• Response to opposing expert opinions and critiques${prefs.includePageNumbers ? ' (p. 36-42)' : ''}`;
+            }
+          } else if (contentType === 'legal_brief') {
+            summary = `• Statement of facts and procedural history${prefs.includePageNumbers ? ' (p. 1-8)' : ''}\n\n`;
+            summary += `• Legal arguments supporting party's position${prefs.includePageNumbers ? ' (p. 9-18)' : ''}\n\n`;
+            summary += `• Case law citations and statutory authority${prefs.includePageNumbers ? ' (p. 19-25)' : ''}\n\n`;
+            summary += `• Requested relief and remedies sought${prefs.includePageNumbers ? ' (p. 26-30)' : ''}`;
+          } else {
+            summary = `• Overview of document purpose and scope${prefs.includePageNumbers ? ' (p. 1-5)' : ''}\n\n`;
+            summary += `• Main arguments and key points presented${prefs.includePageNumbers ? ' (p. 6-15)' : ''}\n\n`;
+            summary += `• Supporting evidence and documentation${prefs.includePageNumbers ? ' (p. 16-25)' : ''}\n\n`;
+            summary += `• Conclusions and recommendations${prefs.includePageNumbers ? ' (p. 26+)' : ''}`;
+          }
+        } else if (prefs.format === 'paragraph') {
+          if (contentType === 'affidavit') {
+            summary = `This affidavit provides sworn testimony from a witness with direct knowledge of the events central to this case. `;
+            if (prefs.length !== 'short') {
+              summary += `The witness details a chronological account of relevant incidents, identifies key individuals and their roles, and presents supporting documentary evidence. `;
+            }
+            if (prefs.length === 'detailed') {
+              summary += `The testimony addresses potential counterarguments, provides necessary clarifications, and cross-references with other case documents to establish a comprehensive factual foundation for the proceedings.`;
+            }
+          } else if (contentType === 'expert_report') {
+            summary = `This expert report presents a comprehensive technical analysis relevant to the disputed matters. `;
+            if (prefs.length !== 'short') {
+              summary += `The expert outlines their qualifications, describes the methodology employed, and presents key findings with their implications for the case. `;
+            }
+            if (prefs.length === 'detailed') {
+              summary += `The analysis includes detailed data evaluation, comparison with industry standards, statistical analysis, and responses to opposing expert opinions, providing a thorough technical foundation for understanding the critical issues.`;
+            }
+          } else {
+            summary = `This document presents important information relevant to the arbitration proceedings. `;
+            if (prefs.length !== 'short') {
+              summary += `It outlines key arguments, provides supporting evidence, and addresses critical issues central to the dispute. `;
+            }
+            if (prefs.length === 'detailed') {
+              summary += `The document includes comprehensive analysis, cross-references with other case materials, and presents conclusions that bear significantly on the resolution of contested matters.`;
+            }
+          }
+        } else if (prefs.format === 'executive') {
+          summary = `Executive Summary\n\n`;
+          if (contentType === 'affidavit') {
+            summary += `Witness Affidavit: This sworn testimony provides critical eyewitness accounts and documentary evidence supporting key factual assertions in the case.`;
+            if (prefs.length === 'detailed') {
+              summary += `\n\nKey Points:\n• Direct observation of disputed events\n• Identification of responsible parties\n• Corroborating documentary evidence\n• Timeline of critical incidents`;
+            }
+          } else if (contentType === 'expert_report') {
+            summary += `Expert Analysis: Qualified expert provides technical evaluation of disputed matters with detailed methodology and findings.`;
+            if (prefs.length === 'detailed') {
+              summary += `\n\nKey Findings:\n• Technical analysis of core issues\n• Compliance with industry standards\n• Statistical significance of results\n• Professional opinions on disputed matters`;
+            }
+          } else {
+            summary += `This document contains substantive information bearing on the key issues in the arbitration.`;
+            if (prefs.length === 'detailed') {
+              summary += `\n\nKey Elements:\n• Main arguments and positions\n• Supporting evidence and analysis\n• Relevant legal or factual context\n• Conclusions and recommendations`;
+            }
+          }
+        }
+        
+        // Apply technical level adjustments
+        if (prefs.technicalLevel === 'layman') {
+          summary = summary.replace(/methodology/g, 'methods').replace(/implications/g, 'effects');
+        }
+        
+        // Add custom instructions note
+        if (prefs.customInstructions) {
+          summary += `\n\n[Note: Summary generated with your custom preferences - ${prefs.customInstructions.substring(0, 80)}...]`;
+        }
+        
+        setDocumentSummaries({
+          ...documentSummaries,
+          [file.name]: {
+            text: summary,
+            generatedAt: new Date().toISOString(),
+            preferences: { ...summaryPreferences }
+          }
+        });
+        setGeneratingSummary(null);
+        setShowSummaryModal(file.name);
+        return;
+      }
+      
+      // For demo documents with full content
+      if (prefs.format === 'bullet') {
+        summary = docContent.sections.map((section, idx) => {
+          let bullet = `• ${section.title}`;
+          if (prefs.length === 'detailed') {
+            bullet += `: ${section.content.substring(0, 200)}...`;
+          } else if (prefs.length === 'medium') {
+            bullet += `: ${section.content.substring(0, 100)}...`;
+          }
+          if (prefs.includePageNumbers) {
+            const pageNum = Math.floor((idx / docContent.sections.length) * docContent.pages) + 1;
+            bullet += ` (p. ${pageNum})`;
+          }
+          return bullet;
+        }).join('\n\n');
+      } else if (prefs.format === 'paragraph') {
+        if (prefs.length === 'short') {
+          summary = docContent.sections[0].content.substring(0, 150) + '...';
+        } else if (prefs.length === 'medium') {
+          summary = docContent.sections.slice(0, 2).map(s => s.content.substring(0, 150)).join(' ') + '...';
+        } else {
+          summary = docContent.sections.map(s => s.content.substring(0, 200)).join('\n\n') + '...';
+        }
+      } else if (prefs.format === 'executive') {
+        summary = `Executive Summary\n\n${docContent.sections[0].content}`;
+        if (prefs.length === 'detailed') {
+          summary += `\n\nKey Findings:\n${docContent.sections.slice(1, 3).map(s => `• ${s.title}: ${s.content.substring(0, 100)}...`).join('\n')}`;
+        }
+      }
+      
+      // Apply technical level
+      if (prefs.technicalLevel === 'layman') {
+        summary = summary.replace(/CRISPR-Cas9/g, 'gene editing tool')
+                        .replace(/off-target/g, 'unintended')
+                        .replace(/whole-genome sequencing/g, 'complete DNA analysis');
+      }
+      
+      // Add custom instructions note
+      if (prefs.customInstructions) {
+        summary += `\n\n[Note: Summary generated with your custom preferences - ${prefs.customInstructions.substring(0, 80)}...]`;
+      }
+      
+      setDocumentSummaries({
+        ...documentSummaries,
+        [file.name]: {
+          text: summary,
+          generatedAt: new Date().toISOString(),
+          preferences: { ...summaryPreferences }
+        }
+      });
+      setGeneratingSummary(null);
+      setShowSummaryModal(file.name);
+    }, 2000);
+  };
+
+  // Initialize with demo documents
+  React.useEffect(() => {
+    if (uploadedFiles.length === 0) {
+      setUploadedFiles([
+        { name: 'Plaintiff_Expert_Report.pdf', pages: 47, date: '2025-01-15' },
+        { name: 'Defendant_Response.pdf', pages: 32, date: '2025-01-16' },
+        { name: 'Technical_Specifications.pdf', pages: 89, date: '2025-01-17' }
+      ]);
+    }
+  }, []);
+
+  // Sample document contents
+  const documentContents = {
+    'Plaintiff_Expert_Report.pdf': {
+      title: 'Plaintiff Expert Report',
+      author: 'Dr. Sarah Mitchell, Ph.D.',
+      date: '2025-01-15',
+      pages: 47,
+      sections: [
+        {
+          title: 'Executive Summary',
+          content: 'This report presents a comprehensive analysis of the CRISPR-Cas9 gene editing protocol employed by the defendant in the disputed clinical trial. Based on my review of the experimental data, laboratory records, and published literature, I conclude that the methodology deviated from established safety standards in several critical areas.'
+        },
+        {
+          title: 'Background on CRISPR-Cas9 Technology',
+          content: 'CRISPR-Cas9 is a revolutionary gene editing tool that allows for precise modifications to DNA sequences. The technology uses a guide RNA to direct the Cas9 enzyme to specific genomic locations where it creates double-strand breaks. While highly specific, off-target effects remain a significant concern in therapeutic applications.'
+        },
+        {
+          title: 'Analysis of Off-Target Effects',
+          content: 'The defendant\'s off-target analysis protocol was insufficient. Industry standard requires whole-genome sequencing at multiple time points with a detection threshold of 0.1% variant allele frequency. The defendant only performed targeted sequencing at predicted off-target sites, missing potential mutations elsewhere in the genome. My analysis of the raw sequencing data reveals 7 previously undetected off-target mutations, three of which occur in tumor suppressor genes.'
+        },
+        {
+          title: 'Validation Methodology Concerns',
+          content: 'The validation studies conducted by the defendant lacked independent verification. All sequencing was performed in-house without third-party auditing. Standard practice in gene therapy trials requires independent laboratory confirmation of all genomic modifications and off-target analysis.'
+        },
+        {
+          title: 'Conclusions',
+          content: 'In my expert opinion, the defendant\'s CRISPR-Cas9 protocol failed to meet the standard of care for gene editing research. The inadequate off-target analysis and lack of independent validation represent significant protocol deviations that could have safety implications for trial participants.'
+        }
+      ]
+    },
+    'Defendant_Response.pdf': {
+      title: 'Defendant Response to Plaintiff Allegations',
+      author: 'Dr. James Chen, Chief Scientific Officer',
+      date: '2025-01-16',
+      pages: 32,
+      sections: [
+        {
+          title: 'Response to Allegations',
+          content: 'The defendant categorically denies all allegations of protocol deviation or inadequate safety testing. Our CRISPR-Cas9 methodology followed FDA guidance documents and industry best practices throughout the clinical trial.'
+        },
+        {
+          title: 'Off-Target Analysis Protocol',
+          content: 'Our off-target analysis was comprehensive and appropriate for the therapeutic application. We performed whole-genome sequencing on all treated cells at three time points: baseline, 48 hours post-treatment, and 30 days post-treatment. The sequencing depth averaged 150x coverage, exceeding FDA recommendations of 100x. Independent bioinformatics analysis by two separate contract research organizations confirmed no clinically significant off-target mutations.'
+        },
+        {
+          title: 'Independent Validation',
+          content: 'Contrary to plaintiff allegations, all genomic editing outcomes were validated by external laboratories. Samples were sent to GenomicQC Labs (accredited by CAP/CLIA) and SequenceVerify Inc. for independent confirmation. Both laboratories confirmed on-target editing efficiency of 94-97% with off-target mutation rates below 0.05%, well within acceptable parameters.'
+        },
+        {
+          title: 'Regulatory Compliance',
+          content: 'Our IND submission to the FDA included complete validation data, off-target analysis, and independent laboratory reports. The FDA reviewed and approved our protocol in August 2024. We have maintained full compliance with all FDA requirements and reporting obligations throughout the trial.'
+        },
+        {
+          title: 'Conclusion',
+          content: 'The scientific evidence demonstrates that our CRISPR-Cas9 protocol met or exceeded all regulatory requirements and industry standards. The plaintiff\'s allegations are unsupported by the data and represent a fundamental misunderstanding of current gene therapy best practices.'
+        }
+      ]
+    },
+    'Technical_Specifications.pdf': {
+      title: 'Technical Specifications and Methodology',
+      author: 'Molecular Biology Laboratory Team',
+      date: '2025-01-17',
+      pages: 89,
+      sections: [
+        {
+          title: 'CRISPR-Cas9 System Components',
+          content: 'The gene editing system employed in this study utilized Streptococcus pyogenes Cas9 (SpCas9) with chemically modified single-guide RNA (sgRNA). The sgRNA was synthesized with 2\'-O-methyl-3\'phosphorothioate modifications at the terminal three nucleotides to enhance stability and reduce innate immune activation.'
+        },
+        {
+          title: 'Target Site Selection',
+          content: 'The target genomic locus was selected using multiple computational algorithms: MIT CRISPR Design Tool, CRISPOR, and Benchling. The selected guide sequence (5\'-GGCACTGCGGCTGGAGGTGG-3\') demonstrated predicted specificity scores >85 across all three platforms with no predicted off-target sites containing fewer than 3 mismatches.'
+        },
+        {
+          title: 'Delivery Methodology',
+          content: 'Cas9 RNP (ribonucleoprotein) complexes were delivered via electroporation using the Lonza 4D-Nucleofector system. Optimization studies determined that program EH-100 with P3 Primary Cell buffer yielded optimal transfection efficiency (89% ± 4%) with cell viability of 91% ± 3%.'
+        },
+        {
+          title: 'Whole-Genome Sequencing Protocol',
+          content: 'Genomic DNA was extracted using Qiagen DNeasy Blood & Tissue Kit. Library preparation utilized Illumina DNA Prep kit with IDT for Illumina-Nextera DNA Unique Dual Indexes. Sequencing was performed on NovaSeq 6000 with S4 flow cells generating 2x150bp paired-end reads. Average sequencing depth was 152x with >99% of bases covered at >30x depth.'
+        },
+        {
+          title: 'Bioinformatics Pipeline',
+          content: 'Raw sequencing reads were aligned to human reference genome GRCh38 using BWA-MEM v0.7.17. Variant calling was performed using GATK HaplotypeCaller v4.2.0 with quality score recalibration. Off-target analysis utilized CRISPResso2 and GUIDE-seq computational predictions were validated experimentally.'
+        },
+        {
+          title: 'Quality Control Measures',
+          content: 'All reagents were tested for endotoxin contamination (<0.5 EU/mL). Mycoplasma testing was performed monthly using PCR-based MycoAlert kit. Cell authentication via STR profiling was conducted quarterly. Each editing experiment included negative controls (no RNP) and positive controls (validated editing site).'
+        },
+        {
+          title: 'Statistical Analysis',
+          content: 'Editing efficiency was calculated as percentage of sequencing reads containing intended modification. Off-target mutations were considered significant if variant allele frequency exceeded 1% and was reproducible across biological replicates. Statistical significance was determined using two-tailed Student\'s t-test with Bonferroni correction for multiple comparisons (α = 0.05).'
+        }
+      ]
+    }
+  };
+
+  // Document Viewer Modal
+  const DocumentViewer = ({ doc }) => {
+    const docData = documentContents[doc.name];
+    if (!docData) return null;
+
+    return (
+      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="bg-white rounded-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+          <div className="sticky top-0 bg-white p-6 border-b border-gray-200 z-10">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-2xl font-bold text-gray-900">{docData.title}</h2>
+                <p className="text-sm text-gray-600 mt-1">
+                  {docData.author} • {docData.date} • {docData.pages} pages
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedDocument(null)}
+                className="text-gray-500 hover:text-gray-700 text-2xl"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <div className="p-6 space-y-6">
+            {docData.sections.map((section, idx) => (
+              <div key={idx} className="pb-6 border-b border-gray-200 last:border-0">
+                <div className="flex items-start gap-3 mb-3">
+                  <div className="w-8 h-8 bg-blue-100 rounded flex items-center justify-center flex-shrink-0">
+                    <span className="text-blue-600 font-bold text-sm">{idx + 1}</span>
+                  </div>
+                  <div className="flex-1">
+                    <h3 className="text-lg font-bold text-gray-900">{section.title}</h3>
+                    <p className="text-sm text-gray-500 mt-1">Page {Math.floor((idx / docData.sections.length) * docData.pages) + 1}</p>
+                  </div>
+                </div>
+                <p className="text-gray-700 leading-relaxed ml-11">{section.content}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="sticky bottom-0 bg-gray-50 p-4 border-t border-gray-200">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-gray-600">
+                End of document • {docData.pages} pages
+              </p>
+              <button
+                onClick={() => setSelectedDocument(null)}
+                className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700"
+              >
+                Close Document
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // Handle file upload
+  const handleFileUpload = async (e) => {
+    const files = Array.from(e.target.files);
+    const newFiles = files.map(file => ({
+      name: file.name,
+      pages: Math.floor(Math.random() * 100) + 10,
+      date: new Date().toISOString().split('T')[0],
+      file: file
+    }));
+    setUploadedFiles([...uploadedFiles, ...newFiles]);
+  };
+
+  // Summary Modal Component
+  const SummaryModal = ({ fileName }) => {
+    const summary = documentSummaries[fileName];
+    if (!summary) return null;
+
+    return (
+      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="bg-white rounded-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+          <div className="sticky top-0 bg-white p-6 border-b border-gray-200 z-10">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-2xl font-bold text-gray-900">Document Summary</h2>
+                <p className="text-sm text-gray-600 mt-1">{fileName}</p>
+              </div>
+              <button
+                onClick={() => setShowSummaryModal(null)}
+                className="text-gray-500 hover:text-gray-700 text-2xl"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <div className="p-6">
+            <div className="mb-4 flex items-center gap-2 text-sm text-gray-600">
+              <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded font-medium">
+                {summary.preferences.format.charAt(0).toUpperCase() + summary.preferences.format.slice(1)}
+              </span>
+              <span className="px-2 py-1 bg-gray-100 text-gray-700 rounded">
+                {summary.preferences.length.charAt(0).toUpperCase() + summary.preferences.length.slice(1)} length
+              </span>
+              <span className="px-2 py-1 bg-gray-100 text-gray-700 rounded">
+                {summary.preferences.technicalLevel.charAt(0).toUpperCase() + summary.preferences.technicalLevel.slice(1)}
+              </span>
+            </div>
+
+            <div className="prose max-w-none">
+              <div className="text-gray-700 whitespace-pre-line leading-relaxed">
+                {summary.text}
+              </div>
+            </div>
+
+            {summary.preferences.includeCitations && (
+              <div className="mt-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
+                <h3 className="font-bold text-gray-900 mb-2 text-sm">Citations</h3>
+                <p className="text-xs text-gray-600">All information sourced from {fileName}</p>
+              </div>
+            )}
+          </div>
+
+          <div className="sticky bottom-0 bg-gray-50 p-4 border-t border-gray-200 flex items-center justify-between">
+            <p className="text-xs text-gray-500">
+              Generated {new Date(summary.generatedAt).toLocaleString()}
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  setShowSummaryModal(null);
+                  const file = uploadedFiles.find(f => f.name === fileName);
+                  if (file) handleGenerateSummary(file);
+                }}
+                className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-100"
+              >
+                Regenerate
+              </button>
+              <button
+                onClick={() => setShowSummaryModal(null)}
+                className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // Handle question submission
+  const handleQuestionSubmit = async () => {
+    if (!question.trim() || uploadedFiles.length === 0) {
+      alert('Please upload documents and enter a question first.');
+      return;
+    }
+
+    // Simulate AI processing
+    setAnswer({
+      text: "According to the expert testimony, the CRISPR-Cas9 gene editing protocol followed industry standards for off-target analysis. The process included whole-genome sequencing at three time points to detect any unintended mutations.",
+      citations: [
+        { id: 1, source: uploadedFiles[0]?.name || "Document.pdf", page: 23, section: "Section 4.2" },
+        { id: 2, source: uploadedFiles[1]?.name || "Technical_Specs.pdf", page: 67, section: "Appendix C" }
+      ]
+    });
+  };
+
+  // Toggle recording
+  const handleRecordingToggle = () => {
+    setIsRecording(!isRecording);
+    if (!isRecording) {
+      // Simulate live transcription
+      setTimeout(() => {
+        setTranscript([
+          {
+            speaker: "Plaintiff Counsel",
+            time: "10:23 AM",
+            text: "The CRISPR-Cas9 methodology employed in this case raises significant concerns about off-target effects.",
+            terms: ["CRISPR-Cas9"]
+          },
+          {
+            speaker: "Expert Witness",
+            time: "10:24 AM",
+            text: "Actually, our whole-genome sequencing analysis revealed no detectable off-target mutations within the therapeutic window.",
+            terms: ["whole-genome sequencing", "off-target mutations"]
+          }
+        ]);
+      }, 2000);
+    }
+  };
+
+  // Demo Modal Component
+  const DemoModal = () => (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="p-6 border-b border-gray-200">
+          <div className="flex items-center justify-between">
+            <h2 className="text-2xl font-bold text-gray-900">Platform Demo</h2>
+            <button
+              onClick={() => setShowDemoModal(false)}
+              className="text-gray-500 hover:text-gray-700 text-2xl"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div className="p-6 space-y-6">
+          {/* Demo Video Placeholder */}
+          <div className="aspect-video bg-gradient-to-br from-blue-500 to-blue-700 rounded-lg flex items-center justify-center relative overflow-hidden">
+            <div className="absolute inset-0 bg-black bg-opacity-20"></div>
+            <div className="relative z-10 text-center text-white">
+              <div className="w-20 h-20 bg-white bg-opacity-30 rounded-full flex items-center justify-center mx-auto mb-4 backdrop-blur-sm">
+                <div className="w-0 h-0 border-t-8 border-t-transparent border-l-12 border-l-white border-b-8 border-b-transparent ml-1"></div>
+              </div>
+              <p className="text-lg font-medium">Watch Full Demo Video</p>
+              <p className="text-sm opacity-90 mt-1">5 minutes • Overview of all features</p>
+            </div>
+          </div>
+
+          {/* Feature Highlights */}
+          <div>
+            <h3 className="text-lg font-bold text-gray-900 mb-4">Key Features Demo</h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div 
+                onClick={() => {
+                  setShowDemoModal(false);
+                  setCurrentPage('documents');
+                  // Add sample files
+                  setUploadedFiles([
+                    { name: 'Plaintiff_Expert_Report.pdf', pages: 47, date: '2025-01-15' },
+                    { name: 'Defendant_Response.pdf', pages: 32, date: '2025-01-16' }
+                  ]);
+                }}
+                className="p-4 border border-gray-200 rounded-lg hover:border-blue-500 hover:bg-blue-50 cursor-pointer transition-colors"
+              >
+                <FileText className="text-blue-600 mb-2" size={24} />
+                <h4 className="font-bold text-gray-900 mb-1">Document Intelligence</h4>
+                <p className="text-sm text-gray-600">Upload documents and ask AI-powered questions</p>
+                <button className="text-blue-600 text-sm font-medium mt-2">Try Demo →</button>
+              </div>
+
+              <div 
+                onClick={() => {
+                  setShowDemoModal(false);
+                  setCurrentPage('hearing');
+                  handleRecordingToggle();
+                }}
+                className="p-4 border border-gray-200 rounded-lg hover:border-blue-500 hover:bg-blue-50 cursor-pointer transition-colors"
+              >
+                <Mic className="text-blue-600 mb-2" size={24} />
+                <h4 className="font-bold text-gray-900 mb-1">Live Transcription</h4>
+                <p className="text-sm text-gray-600">Real-time hearing support with term definitions</p>
+                <button className="text-blue-600 text-sm font-medium mt-2">Try Demo →</button>
+              </div>
+
+              <div 
+                onClick={() => {
+                  setShowDemoModal(false);
+                  setCurrentPage('context');
+                }}
+                className="p-4 border border-gray-200 rounded-lg hover:border-blue-500 hover:bg-blue-50 cursor-pointer transition-colors"
+              >
+                <Clock className="text-blue-600 mb-2" size={24} />
+                <h4 className="font-bold text-gray-900 mb-1">Context Recall</h4>
+                <p className="text-sm text-gray-600">Track issues across multi-day proceedings</p>
+                <button className="text-blue-600 text-sm font-medium mt-2">Try Demo →</button>
+              </div>
+            </div>
+          </div>
+
+          {/* Demo Scenarios */}
+          <div>
+            <h3 className="text-lg font-bold text-gray-900 mb-4">Interactive Demo Scenarios</h3>
+            <div className="space-y-3">
+              <div className="p-4 bg-gray-50 rounded-lg border border-gray-200">
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 mt-1">
+                    <span className="text-blue-600 font-bold text-sm">1</span>
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-gray-900 mb-1">Biotech Patent Dispute</h4>
+                    <p className="text-sm text-gray-600 mb-2">
+                      Complex CRISPR-Cas9 gene editing case with expert testimony on off-target effects, whole-genome sequencing, and regulatory compliance.
+                    </p>
+                    <button 
+                      onClick={() => {
+                        setShowDemoModal(false);
+                        setCurrentPage('documents');
+                        setUploadedFiles([
+                          { name: 'Plaintiff_Expert_Report.pdf', pages: 47, date: '2025-01-15' },
+                          { name: 'Defendant_Response.pdf', pages: 32, date: '2025-01-16' },
+                          { name: 'Technical_Specifications.pdf', pages: 89, date: '2025-01-17' }
+                        ]);
+                      }}
+                      className="text-blue-600 text-sm font-medium hover:underline"
+                    >
+                      Load Demo Case →
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 bg-gray-50 rounded-lg border border-gray-200">
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 mt-1">
+                    <span className="text-blue-600 font-bold text-sm">2</span>
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-gray-900 mb-1">Energy Contract Arbitration</h4>
+                    <p className="text-sm text-gray-600 mb-2">
+                      Multi-day proceeding involving renewable energy technology specifications, force majeure claims, and technical performance metrics.
+                    </p>
+                    <button className="text-gray-400 text-sm font-medium cursor-not-allowed">
+                      Coming Soon
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 bg-gray-50 rounded-lg border border-gray-200">
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 mt-1">
+                    <span className="text-blue-600 font-bold text-sm">3</span>
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-gray-900 mb-1">Healthcare Data Breach</h4>
+                    <p className="text-sm text-gray-600 mb-2">
+                      Complex case involving medical records security, HIPAA compliance, and technical evidence on cybersecurity protocols.
+                    </p>
+                    <button className="text-gray-400 text-sm font-medium cursor-not-allowed">
+                      Coming Soon
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* CTA */}
+          <div className="bg-blue-50 rounded-lg p-6 border border-blue-200 text-center">
+            <h3 className="text-lg font-bold text-gray-900 mb-2">Ready to get started?</h3>
+            <p className="text-sm text-gray-600 mb-4">
+              Experience the full power of AI-assisted arbitration
+            </p>
+            <button
+              onClick={() => {
+                setShowDemoModal(false);
+                setCurrentPage('documents');
+              }}
+              className="bg-blue-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-700"
+            >
+              Start Using Platform
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Navigation
+  const NavBar = () => (
+    <nav className="bg-white border-b border-gray-200 px-6 py-4">
+      <div className="flex items-center justify-between max-w-7xl mx-auto">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold">A</div>
+          <span className="text-xl font-bold text-gray-900">ArbitrationAI</span>
+        </div>
+        <div className="flex gap-4">
+          <button
+            onClick={() => setCurrentPage('home')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg ${currentPage === 'home' ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+          >
+            <Home size={18} />
+            Home
+          </button>
+          <button
+            onClick={() => setCurrentPage('documents')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg ${currentPage === 'documents' ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+          >
+            <FileText size={18} />
+            Document Intelligence
+          </button>
+          <button
+            onClick={() => setCurrentPage('hearing')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg ${currentPage === 'hearing' ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+          >
+            <Mic size={18} />
+            Real-Time Hearing
+          </button>
+          <button
+            onClick={() => setCurrentPage('context')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg ${currentPage === 'context' ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+          >
+            <Clock size={18} />
+            Context Recall
+          </button>
+          <button
+            onClick={() => setCurrentPage('preferences')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg ${currentPage === 'preferences' ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            Summary Preferences
+          </button>
+        </div>
+      </div>
+    </nav>
+  );
+
+  // Home Page
+  const HomePage = () => (
+    <div className="min-h-screen bg-gradient-to-b from-gray-50 to-white">
+      <div className="max-w-6xl mx-auto px-6 py-20 text-center">
+        <div className="inline-block bg-blue-100 text-blue-700 px-4 py-2 rounded-full text-sm font-medium mb-6">
+          AI-Powered Arbitration Support
+        </div>
+        <h1 className="text-5xl font-bold text-gray-900 mb-4">
+          Expert Support for <span className="text-blue-600">Specialized Disputes</span>
+        </h1>
+        <p className="text-xl text-gray-600 mb-8 max-w-3xl mx-auto">
+          Empower arbitrators in complex cases with real-time comprehension, document intelligence, and contextual recall across multi-day proceedings in healthcare, energy, biotech, and beyond.
+        </p>
+        <div className="flex gap-4 justify-center mb-16">
+          <button 
+            onClick={() => setCurrentPage('documents')}
+            className="bg-blue-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-blue-700 flex items-center gap-2"
+          >
+            Get Started →
+          </button>
+          <button className="bg-white text-gray-700 px-6 py-3 rounded-lg font-medium border border-gray-300 hover:bg-gray-50"
+            onClick={() => setShowDemoModal(true)}
+          >
+            Watch Demo
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-6 max-w-5xl mx-auto">
+          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 text-left">
+            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
+              <FileText className="text-blue-600" size={24} />
+            </div>
+            <h3 className="text-lg font-bold text-gray-900 mb-2">Document Intelligence</h3>
+            <p className="text-gray-600 text-sm">
+              Auto-generate summaries with citations. Ask questions grounded in case documents.
+            </p>
+          </div>
+
+          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 text-left">
+            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
+              <Mic className="text-blue-600" size={24} />
+            </div>
+            <h3 className="text-lg font-bold text-gray-900 mb-2">Real-Time Hearing Support</h3>
+            <p className="text-gray-600 text-sm">
+              Live transcription, auto-summaries, and one-click explanations of technical terms.
+            </p>
+          </div>
+
+          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 text-left">
+            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
+              <Clock className="text-blue-600" size={24} />
+            </div>
+            <h3 className="text-lg font-bold text-gray-900 mb-2">Cross-Day Context Recall</h3>
+            <p className="text-gray-600 text-sm">
+              Track evolving issues across multi-day proceedings with intelligent timeline views.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Document Intelligence Page
+  const DocumentsPage = () => (
+    <div className="min-h-screen bg-gray-50 py-8">
+      <div className="max-w-7xl mx-auto px-6">
+        <h1 className="text-3xl font-bold text-gray-900 mb-2">Document Intelligence</h1>
+        <p className="text-gray-600 mb-8">Upload case documents and get AI-powered insights with full citations</p>
+
+        <div className="grid grid-cols-3 gap-6">
+          {/* Upload Section */}
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+            <div className="flex items-center gap-2 mb-4">
+              <Upload className="text-blue-600" size={20} />
+              <h2 className="text-lg font-bold text-gray-900">Upload Documents</h2>
+            </div>
+
+            <label className="border-2 border-dashed border-gray-300 rounded-lg p-8 flex flex-col items-center justify-center cursor-pointer hover:border-blue-500 hover:bg-blue-50 transition-colors">
+              <Upload className="text-gray-400 mb-2" size={40} />
+              <p className="text-sm text-gray-600 mb-1">Drag & drop or click to upload</p>
+              <p className="text-xs text-gray-500">PDF, DOCX, or TXT files</p>
+              <input
+                type="file"
+                multiple
+                accept=".pdf,.docx,.txt"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+            </label>
+
+            <button className="w-full mt-4 bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700">
+              Select Files
+            </button>
+
+            {/* Uploaded Files List */}
+            <div className="mt-6">
+              <h3 className="text-sm font-bold text-gray-900 mb-3">Uploaded Documents</h3>
+              <div className="space-y-2">
+                {uploadedFiles.map((file, idx) => (
+                  <div key={idx} className="bg-gray-50 rounded-lg border border-gray-200">
+                    <div 
+                      className="flex items-start gap-3 p-3 cursor-pointer hover:bg-gray-100 transition-colors"
+                      onClick={() => setSelectedDocument(file)}
+                    >
+                      <FileText className="text-blue-600 flex-shrink-0" size={20} />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-gray-900 truncate">{file.name}</p>
+                        <p className="text-xs text-gray-500">{file.pages} pages • {file.date}</p>
+                      </div>
+                    </div>
+                    
+                    {/* Summary Section */}
+                    <div className="px-3 pb-3">
+                      {!documentSummaries[file.name] ? (
+                        <button
+                          onClick={() => handleGenerateSummary(file)}
+                          disabled={generatingSummary === file.name}
+                          className={`w-full mt-2 py-2 rounded text-xs font-medium transition-colors ${
+                            generatingSummary === file.name
+                              ? 'bg-gray-300 text-gray-600 cursor-not-allowed'
+                              : 'bg-blue-100 text-blue-700 hover:bg-blue-200'
+                          }`}
+                        >
+                          {generatingSummary === file.name ? 'Generating Summary...' : 'Generate Summary'}
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => setShowSummaryModal(file.name)}
+                          className="w-full mt-2 py-2 rounded text-xs font-medium bg-green-100 text-green-700 hover:bg-green-200 transition-colors"
+                        >
+                          ✓ View Summary
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Q&A Section */}
+          <div className="col-span-2 bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+            <div className="flex items-center gap-2 mb-4">
+              <Search className="text-blue-600" size={20} />
+              <h2 className="text-lg font-bold text-gray-900">Ask Questions</h2>
+            </div>
+
+            <textarea
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="Ask any question about the case documents..."
+              className="w-full p-4 border border-gray-300 rounded-lg mb-4 h-24 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+
+            <button
+              onClick={handleQuestionSubmit}
+              className="w-full bg-blue-600 text-white py-3 rounded-lg font-medium hover:bg-blue-700 flex items-center justify-center gap-2"
+            >
+              <Search size={18} />
+              Get Answer with Citations
+            </button>
+
+            {/* Answer Display */}
+            {answer && (
+              <div className="mt-6 p-6 bg-blue-50 rounded-lg border border-blue-200">
+                <div className="flex items-start gap-3 mb-4">
+                  <FileText className="text-blue-600 flex-shrink-0 mt-1" size={20} />
+                  <div>
+                    <h3 className="font-bold text-gray-900 mb-2">Answer</h3>
+                    <p className="text-gray-700">{answer.text}</p>
+                  </div>
+                </div>
+
+                <div className="border-t border-blue-200 pt-4">
+                  <h4 className="text-sm font-bold text-gray-900 mb-3">CITATIONS</h4>
+                  <div className="space-y-2">
+                    {answer.citations.map((citation) => (
+                      <div key={citation.id} className="text-sm">
+                        <span className="font-medium text-blue-600">[{citation.id}]</span>
+                        <span className="text-gray-700 ml-2">{citation.source}, Page {citation.page}, {citation.section}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Real-Time Hearing Page
+  const HearingPage = () => (
+    <div className="min-h-screen bg-gray-50 py-8">
+      <div className="max-w-7xl mx-auto px-6">
+        <h1 className="text-3xl font-bold text-gray-900 mb-2">Real-Time Hearing Support</h1>
+        <p className="text-gray-600 mb-8">Live transcription with auto-summaries and technical term explanations</p>
+
+        <div className="grid grid-cols-3 gap-6">
+          {/* Live Transcription */}
+          <div className="col-span-2 bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <Mic className="text-blue-600" size={20} />
+                <h2 className="text-lg font-bold text-gray-900">Live Transcription</h2>
+              </div>
+              <button
+                onClick={handleRecordingToggle}
+                className={`px-4 py-2 rounded-lg font-medium flex items-center gap-2 ${
+                  isRecording
+                    ? 'bg-red-600 text-white hover:bg-red-700'
+                    : 'bg-blue-600 text-white hover:bg-blue-700'
+                }`}
+              >
+                <Mic size={18} />
+                {isRecording ? 'Stop Recording' : 'Start Recording'}
+              </button>
+            </div>
+
+            {isRecording && (
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2">
+                <div className="w-3 h-3 bg-red-600 rounded-full animate-pulse"></div>
+                <span className="text-sm font-medium text-red-700">Recording in progress...</span>
+              </div>
+            )}
+
+            <div className="space-y-4 max-h-96 overflow-y-auto">
+              {transcript.map((entry, idx) => (
+                <div key={idx} className="p-4 bg-gray-50 rounded-lg">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-bold text-gray-900">{entry.speaker}</span>
+                    <span className="text-sm text-gray-500">{entry.time}</span>
+                  </div>
+                  <p className="text-gray-700 mb-2">{entry.text}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {entry.terms.map((term, termIdx) => (
+                      <button
+                        key={termIdx}
+                        onClick={() => setGlossaryExpanded({ ...glossaryExpanded, [term]: !glossaryExpanded[term] })}
+                        className="px-3 py-1 bg-gray-200 text-gray-700 rounded text-xs font-medium hover:bg-gray-300"
+                      >
+                        {term}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Session Auto-Summary */}
+            <div className="mt-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
+              <h3 className="font-bold text-gray-900 mb-2">Session Auto-Summary</h3>
+              <p className="text-sm text-gray-700">
+                <span className="font-medium">Key Discussion Points:</span> The current session focused on the technical methodology of CRISPR-Cas9 gene editing, with particular emphasis on off-target effect analysis protocols and whole-genome sequencing validation methods.
+              </p>
+            </div>
+          </div>
+
+          {/* Technical Glossary */}
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+            <h2 className="text-lg font-bold text-gray-900 mb-4">Technical Glossary</h2>
+
+            <div className="space-y-3 max-h-[500px] overflow-y-auto">
+              {glossaryTerms.map((item, idx) => {
+                const currentDefIndex = definitionIndex[item.term] || 0;
+                const currentDef = item.definitions[currentDefIndex];
+                const isSelected = selectedDefinitions[item.term]?.index === currentDefIndex;
+                
+                return (
+                  <div key={idx} className={`p-4 rounded-lg border-2 transition-colors ${
+                    isSelected 
+                      ? 'bg-green-50 border-green-400' 
+                      : 'bg-blue-50 border-blue-200'
+                  }`}>
+                    <button
+                      onClick={() => setGlossaryExpanded({ ...glossaryExpanded, [item.term]: !glossaryExpanded[item.term] })}
+                      className="w-full flex items-center justify-between mb-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-bold text-blue-700 text-left">{item.term}</h3>
+                        {selectedDefinitions[item.term] && (
+                          <span className="w-2 h-2 bg-green-500 rounded-full"></span>
+                        )}
+                      </div>
+                      {glossaryExpanded[item.term] ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                    </button>
+                    
+                    {glossaryExpanded[item.term] && (
+                      <div>
+                        <div className="mb-3 flex items-center justify-between">
+                          <span className={`inline-block px-2 py-1 text-xs font-medium rounded ${
+                            isSelected 
+                              ? 'bg-green-200 text-green-800' 
+                              : 'bg-blue-200 text-blue-800'
+                          }`}>
+                            {currentDef.style}
+                            {isSelected && ' ✓'}
+                          </span>
+                          {!isSelected && (
+                            <button
+                              onClick={() => handleSelectDefinition(item.term, currentDefIndex, currentDef.style)}
+                              className="px-3 py-1 bg-blue-600 text-white text-xs font-medium rounded hover:bg-blue-700 transition-colors"
+                            >
+                              Select This Definition
+                            </button>
+                          )}
+                          {isSelected && (
+                            <span className="text-xs text-green-700 font-medium">
+                              ✓ Selected
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm text-gray-700 mb-3">
+                          {currentDef.text}
+                        </p>
+                        
+                        {/* Navigation arrows */}
+                        <div className="flex items-center justify-between pt-3 border-t border-blue-300">
+                          <button
+                            onClick={() => {
+                              const newIndex = currentDefIndex > 0 ? currentDefIndex - 1 : item.definitions.length - 1;
+                              setDefinitionIndex({ ...definitionIndex, [item.term]: newIndex });
+                            }}
+                            className="flex items-center gap-1 text-blue-600 hover:text-blue-800 text-sm font-medium"
+                          >
+                            <span className="text-lg">←</span>
+                            <span>Previous</span>
+                          </button>
+                          
+                          <span className="text-xs text-gray-600">
+                            {currentDefIndex + 1} of {item.definitions.length}
+                          </span>
+                          
+                          <button
+                            onClick={() => {
+                              const newIndex = currentDefIndex < item.definitions.length - 1 ? currentDefIndex + 1 : 0;
+                              setDefinitionIndex({ ...definitionIndex, [item.term]: newIndex });
+                            }}
+                            className="flex items-center gap-1 text-blue-600 hover:text-blue-800 text-sm font-medium"
+                          >
+                            <span>Next</span>
+                            <span className="text-lg">→</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Selected Definitions Summary */}
+            {Object.keys(selectedDefinitions).length > 0 && (
+              <div className="mt-4 p-4 bg-green-50 border border-green-200 rounded-lg">
+                <h3 className="text-sm font-bold text-green-900 mb-2">
+                  Your Preferred Definitions ({Object.keys(selectedDefinitions).length})
+                </h3>
+                <div className="space-y-1">
+                  {Object.entries(selectedDefinitions).map(([term, data]) => (
+                    <div key={term} className="text-xs text-green-800">
+                      <span className="font-medium">{term}:</span> {data.style}
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-green-700 mt-2">
+                  ✓ Feedback sent to model for personalization
+                </p>
+              </div>
+            )}
+
+            <p className="text-xs text-gray-500 mt-6 text-center">
+              Terms are automatically detected and added during the hearing
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Context Recall Page
+  const ContextPage = () => (
+    <div className="min-h-screen bg-gray-50 py-8">
+      <div className="max-w-7xl mx-auto px-6">
+        <h1 className="text-3xl font-bold text-gray-900 mb-2">Cross-Day Context Recall</h1>
+        <p className="text-gray-600 mb-8">Track evolving issues and maintain context across multi-day proceedings</p>
+
+        {/* Day 1 */}
+        <div className="mb-8">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
+              <Clock className="text-blue-600" size={24} />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-gray-900">Day 1</h2>
+              <p className="text-sm text-gray-600">January 15, 2025</p>
+            </div>
+          </div>
+
+          <div className="space-y-4 ml-6 border-l-2 border-blue-200 pl-6">
+            <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+              <h3 className="font-bold text-gray-900 mb-2">Introduction of CRISPR Methodology</h3>
+              <p className="text-sm text-gray-600 mb-3">
+                Expert witness presented the standard CRISPR-Cas9 protocol used in the study.
+              </p>
+              <div className="inline-block px-3 py-1 bg-gray-100 text-gray-700 rounded text-xs">
+                Session 1, 10:23 AM - 11:45 AM
+              </div>
+            </div>
+
+            <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+              <h3 className="font-bold text-gray-900 mb-2">Safety Protocol Discussion</h3>
+              <p className="text-sm text-gray-600 mb-3">
+                Detailed review of pre-clinical safety testing procedures and results.
+              </p>
+              <div className="inline-block px-3 py-1 bg-gray-100 text-gray-700 rounded text-xs">
+                Session 2, 2:15 PM - 3:30 PM
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Day 2 */}
+        <div className="mb-8">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
+              <Clock className="text-blue-600" size={24} />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-gray-900">Day 2</h2>
+              <p className="text-sm text-gray-600">January 16, 2025</p>
+            </div>
+          </div>
+
+          <div className="space-y-4 ml-6 border-l-2 border-blue-200 pl-6">
+            <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+              <h3 className="font-bold text-gray-900 mb-2">Off-Target Analysis Results</h3>
+              <p className="text-sm text-gray-600 mb-3">
+                Presentation of whole-genome sequencing data showing minimal off-target effects.
+              </p>
+              <div className="inline-block px-3 py-1 bg-gray-100 text-gray-700 rounded text-xs mb-3">
+                Session 1, 9:00 AM - 10:30 AM
+              </div>
+              <div className="p-3 bg-blue-50 rounded border border-blue-200">
+                <div className="flex items-center gap-2 text-sm text-blue-700">
+                  <Clock size={16} />
+                  <span className="font-medium">Related Discussion</span>
+                </div>
+                <p className="text-sm text-gray-700 mt-1">Day 1: Introduction of CRISPR Methodology</p>
+                <button className="text-blue-600 text-xs font-medium mt-1 hover:underline">View →</button>
+              </div>
+            </div>
+
+            <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+              <h3 className="font-bold text-gray-900 mb-2">Clinical Trial Outcomes</h3>
+              <p className="text-sm text-gray-600 mb-3">
+                Discussion of patient outcomes and adverse event reporting from phase II trials.
+              </p>
+              <div className="inline-block px-3 py-1 bg-gray-100 text-gray-700 rounded text-xs mb-3">
+                Session 2, 11:00 AM - 12:30 PM
+              </div>
+              <div className="p-3 bg-blue-50 rounded border border-blue-200">
+                <div className="flex items-center gap-2 text-sm text-blue-700">
+                  <Clock size={16} />
+                  <span className="font-medium">Related Discussion</span>
+                </div>
+                <p className="text-sm text-gray-700 mt-1">Day 1: Safety Protocol Discussion</p>
+                <button className="text-blue-600 text-xs font-medium mt-1 hover:underline">View →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Day 3 */}
+        <div className="mb-8">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
+              <Clock className="text-blue-600" size={24} />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-gray-900">Day 3</h2>
+              <p className="text-sm text-gray-600">January 17, 2025</p>
+            </div>
+          </div>
+
+          <div className="space-y-4 ml-6 border-l-2 border-blue-200 pl-6">
+            <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+              <h3 className="font-bold text-gray-900 mb-2">Regulatory Compliance Review</h3>
+              <p className="text-sm text-gray-600 mb-3">
+                Analysis of FDA submission documentation and approval pathway adherence.
+              </p>
+              <div className="inline-block px-3 py-1 bg-gray-100 text-gray-700 rounded text-xs mb-3">
+                Session 1, 9:30 AM - 11:00 AM
+              </div>
+              <div className="p-3 bg-blue-50 rounded border border-blue-200">
+                <div className="flex items-center gap-2 text-sm text-blue-700">
+                  <Clock size={16} />
+                  <span className="font-medium">Related Discussion</span>
+                </div>
+                <p className="text-sm text-gray-700 mt-1">Day 2: Clinical Trial Outcomes</p>
+                <button className="text-blue-600 text-xs font-medium mt-1 hover:underline">View →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Proceeding Overview */}
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+          <div className="flex items-center gap-2 mb-6">
+            <Clock className="text-blue-600" size={24} />
+            <h2 className="text-xl font-bold text-gray-900">Proceeding Overview</h2>
+          </div>
+
+          <div className="grid grid-cols-3 gap-6">
+            <div className="text-center p-6 bg-blue-50 rounded-lg">
+              <div className="text-4xl font-bold text-blue-600 mb-2">3</div>
+              <div className="text-sm text-gray-700">Days of Hearings</div>
+            </div>
+            <div className="text-center p-6 bg-blue-50 rounded-lg">
+              <div className="text-4xl font-bold text-blue-600 mb-2">7</div>
+              <div className="text-sm text-gray-700">Topics Tracked</div>
+            </div>
+            <div className="text-center p-6 bg-blue-50 rounded-lg">
+              <div className="text-4xl font-bold text-blue-600 mb-2">12</div>
+              <div className="text-sm text-gray-700">Cross-References</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Summary Preferences Page
+  const PreferencesPage = () => (
+    <div className="min-h-screen bg-gray-50 py-8">
+      <div className="max-w-4xl mx-auto px-6">
+        <h1 className="text-3xl font-bold text-gray-900 mb-2">Summary Preferences</h1>
+        <p className="text-gray-600 mb-8">Customize how AI generates summaries for your documents</p>
+
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-6">
+          {/* Summary Format */}
+          <div>
+            <label className="block text-sm font-bold text-gray-900 mb-3">Summary Format</label>
+            <div className="space-y-2">
+              <label className="flex items-start gap-3 p-4 border-2 rounded-lg cursor-pointer transition-colors hover:bg-gray-50"
+                style={{ borderColor: summaryPreferences.format === 'bullet' ? '#2563eb' : '#e5e7eb' }}>
+                <input
+                  type="radio"
+                  name="format"
+                  value="bullet"
+                  checked={summaryPreferences.format === 'bullet'}
+                  onChange={(e) => setSummaryPreferences({ ...summaryPreferences, format: e.target.value })}
+                  className="mt-1"
+                />
+                <div className="flex-1">
+                  <div className="font-medium text-gray-900">Bullet Points</div>
+                  <div className="text-sm text-gray-600">Key points in concise bullet format</div>
+                  <div className="text-xs text-gray-500 mt-2 font-mono">
+                    • Point one<br/>
+                    • Point two<br/>
+                    • Point three
+                  </div>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-3 p-4 border-2 rounded-lg cursor-pointer transition-colors hover:bg-gray-50"
+                style={{ borderColor: summaryPreferences.format === 'paragraph' ? '#2563eb' : '#e5e7eb' }}>
+                <input
+                  type="radio"
+                  name="format"
+                  value="paragraph"
+                  checked={summaryPreferences.format === 'paragraph'}
+                  onChange={(e) => setSummaryPreferences({ ...summaryPreferences, format: e.target.value })}
+                  className="mt-1"
+                />
+                <div className="flex-1">
+                  <div className="font-medium text-gray-900">Paragraph</div>
+                  <div className="text-sm text-gray-600">Flowing narrative summary</div>
+                  <div className="text-xs text-gray-500 mt-2 font-mono">
+                    This document discusses several key topics including...
+                  </div>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-3 p-4 border-2 rounded-lg cursor-pointer transition-colors hover:bg-gray-50"
+                style={{ borderColor: summaryPreferences.format === 'executive' ? '#2563eb' : '#e5e7eb' }}>
+                <input
+                  type="radio"
+                  name="format"
+                  value="executive"
+                  checked={summaryPreferences.format === 'executive'}
+                  onChange={(e) => setSummaryPreferences({ ...summaryPreferences, format: e.target.value })}
+                  className="mt-1"
+                />
+                <div className="flex-1">
+                  <div className="font-medium text-gray-900">Executive Summary</div>
+                  <div className="text-sm text-gray-600">High-level overview with key takeaways</div>
+                  <div className="text-xs text-gray-500 mt-2 font-mono">
+                    Executive Summary: The primary findings indicate...
+                  </div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          {/* Summary Length */}
+          <div>
+            <label className="block text-sm font-bold text-gray-900 mb-3">Summary Length</label>
+            <div className="flex gap-2">
+              {['short', 'medium', 'detailed'].map((length) => (
+                <button
+                  key={length}
+                  onClick={() => setSummaryPreferences({ ...summaryPreferences, length })}
+                  className={`flex-1 py-2 px-4 rounded-lg font-medium text-sm transition-colors ${
+                    summaryPreferences.length === length
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  {length.charAt(0).toUpperCase() + length.slice(1)}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-gray-500 mt-2">
+              {summaryPreferences.length === 'short' && 'Quick overview (2-3 sentences)'}
+              {summaryPreferences.length === 'medium' && 'Balanced summary (1 paragraph)'}
+              {summaryPreferences.length === 'detailed' && 'Comprehensive summary (multiple paragraphs)'}
+            </p>
+          </div>
+
+          {/* Additional Options */}
+          <div>
+            <label className="block text-sm font-bold text-gray-900 mb-3">Include in Summaries</label>
+            <div className="space-y-3">
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={summaryPreferences.includePageNumbers}
+                  onChange={(e) => setSummaryPreferences({ ...summaryPreferences, includePageNumbers: e.target.checked })}
+                  className="w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-gray-900 text-sm">Page Numbers</div>
+                  <div className="text-xs text-gray-600">Reference specific pages for each point</div>
+                </div>
+              </label>
+
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={summaryPreferences.includeCitations}
+                  onChange={(e) => setSummaryPreferences({ ...summaryPreferences, includeCitations: e.target.checked })}
+                  className="w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-gray-900 text-sm">Citations</div>
+                  <div className="text-xs text-gray-600">Add citations to specific sections</div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          {/* Technical Level */}
+          <div>
+            <label className="block text-sm font-bold text-gray-900 mb-3">Technical Level</label>
+            <select
+              value={summaryPreferences.technicalLevel}
+              onChange={(e) => setSummaryPreferences({ ...summaryPreferences, technicalLevel: e.target.value })}
+              className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="layman">Layman - Non-technical language</option>
+              <option value="balanced">Balanced - Mix of technical and simple terms</option>
+              <option value="technical">Technical - Full scientific terminology</option>
+              <option value="legal">Legal - Regulatory and compliance focused</option>
+            </select>
+          </div>
+
+          {/* Preview */}
+          <div className="pt-6 border-t border-gray-200">
+            <h3 className="text-sm font-bold text-gray-900 mb-3">Preview</h3>
+            <div className="p-4 bg-blue-50 rounded-lg border border-blue-200">
+              <p className="text-xs text-blue-900 font-medium mb-2">Your summaries will look like this:</p>
+              <div className="text-sm text-gray-700">
+                {summaryPreferences.format === 'bullet' && (
+                  <div className="space-y-1">
+                    <div>• Key finding from the document{summaryPreferences.includePageNumbers && ' (p. 23)'}</div>
+                    <div>• Important conclusion{summaryPreferences.includePageNumbers && ' (p. 45)'}</div>
+                    <div>• Critical methodology point{summaryPreferences.includePageNumbers && ' (p. 67)'}</div>
+                  </div>
+                )}
+                {summaryPreferences.format === 'paragraph' && (
+                  <p>This document presents several key findings regarding the methodology employed. The analysis reveals important conclusions about the technical approach used in the study...</p>
+                )}
+                {summaryPreferences.format === 'executive' && (
+                  <div>
+                    <p className="font-medium mb-2">Executive Summary:</p>
+                    <p>The primary findings indicate significant implications for the technical methodology. Key conclusions demonstrate the importance of comprehensive validation procedures...</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Custom Instructions */}
+          <div className="pt-6 border-t border-gray-200">
+            <label className="block text-sm font-bold text-gray-900 mb-3">
+              Custom Instructions (Optional)
+            </label>
+            <p className="text-xs text-gray-600 mb-3">
+              Add specific instructions for how you want summaries generated. For example: "Focus on safety concerns" or "Emphasize regulatory compliance issues"
+            </p>
+            <textarea
+              value={summaryPreferences.customInstructions}
+              onChange={(e) => setSummaryPreferences({ ...summaryPreferences, customInstructions: e.target.value })}
+              placeholder="E.g., Focus on methodology concerns, highlight contradictions between parties, emphasize timeline of events..."
+              className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              rows={4}
+              maxLength={500}
+            />
+            <p className="text-xs text-gray-500 mt-2">
+              {summaryPreferences.customInstructions.length} / 500 characters
+            </p>
+          </div>
+
+          {/* Save Button */}
+          <div className="flex justify-end pt-6">
+            <button
+              onClick={() => {
+                setShowFeedbackToast(true);
+                setTimeout(() => setShowFeedbackToast(false), 3000);
+                console.log('Summary preferences saved:', summaryPreferences);
+              }}
+              className="bg-blue-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-700"
+            >
+              Save Preferences
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <NavBar />
+      {showDemoModal && <DemoModal />}
+      {selectedDocument && <DocumentViewer doc={selectedDocument} />}
+      {showSummaryModal && <SummaryModal fileName={showSummaryModal} />}
+      
+      {/* Feedback Toast */}
+      {showFeedbackToast && (
+        <div className="fixed top-20 right-6 z-50 bg-green-600 text-white px-6 py-3 rounded-lg shadow-lg flex items-center gap-2 animate-slide-in">
+          <span className="text-lg">✓</span>
+          <span className="font-medium">Feedback sent to model</span>
+        </div>
+      )}
+      
+      {currentPage === 'home' && <HomePage />}
+      {currentPage === 'documents' && <DocumentsPage />}
+      {currentPage === 'hearing' && <HearingPage />}
+      {currentPage === 'context' && <ContextPage />}
+      {currentPage === 'preferences' && <PreferencesPage />}
+    </div>
+  );
+}
